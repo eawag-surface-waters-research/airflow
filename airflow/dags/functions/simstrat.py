@@ -22,6 +22,12 @@ def remove_data_assimilation_lakes(lakes):
     return [lake for lake in lakes if not ("_" in lake["name"] and lake["name"].split("_")[0] in lake_names)]
 
 
+def get_data_assimilation_lakes(lakes):
+    # Keep only data assimilation variants (e.g. "upperlugano_python_enkf") whose base lake is present
+    lake_names = {lake["name"] for lake in lakes}
+    return [lake for lake in lakes if "_" in lake["name"] and lake["name"].split("_")[0] in lake_names]
+
+
 def zip_files(base_folder, file_paths, output_filename):
     with zipfile.ZipFile(output_filename, 'w') as f:
         for file_path in file_paths:
@@ -132,6 +138,10 @@ def cache_simstrat_operational_data(ds, **kwargs):
     s3.upload_file(temp_filename, bucket_key, "simulations/forecast.json")
     os.remove(temp_filename)
 
+    cache_simstrat_lakes(lakes, s3, bucket, bucket_key, api)
+
+
+def cache_simstrat_lakes(lakes, s3, bucket, bucket_key, api, upload_performance=True):
     # Get version of website metadata
     branch = "master"
     try:
@@ -142,14 +152,11 @@ def cache_simstrat_operational_data(ds, **kwargs):
     except:
         print("Failed to find branch")
 
-    response = requests.get("{}/static/website/metadata/{}/performance.json".format(bucket, branch))
-    if response.status_code == 200:
-        performance_info = response.json()
-
     for lake in lakes:
         # Performance
         try:
-            result = cache_performance("simstrat", lake["name"], s3, bucket=bucket, branch=branch, api=api)
+            result = cache_performance("simstrat", lake["name"], s3, bucket=bucket, branch=branch, api=api,
+                                       upload=upload_performance)
             if result:
                 lake["rmse"] = result
         except Exception as e:
@@ -242,6 +249,27 @@ def cache_simstrat_operational_data(ds, **kwargs):
             os.remove(temp_filename)
         else:
             print("Failed to retrieve simulations", url)
+
+
+def cache_simstrat_assimilation_data(ds, **kwargs):
+    api = kwargs["api"]
+    bucket = kwargs["bucket"]
+    aws_access_key_id = kwargs["AWS_ID"]
+    aws_secret_access_key = kwargs["AWS_KEY"]
+    bucket_key = bucket.split(".")[0].split("//")[1]
+
+    s3 = boto3.client("s3",
+                      aws_access_key_id=aws_access_key_id,
+                      aws_secret_access_key=aws_secret_access_key)
+
+    response = requests.get("{}/simulations/1d/metadata".format(api))
+    if response.status_code != 200:
+        raise ValueError("Unable to access Simstrat metadata")
+    lakes = next((d for d in response.json() if d.get('model') == "simstrat"), {"lakes": []})["lakes"]
+    lakes = get_data_assimilation_lakes(lakes)
+
+    # Performance files are shared with the base model runs, so only compute rmse for the metadata
+    cache_simstrat_lakes(lakes, s3, bucket, bucket_key, api, upload_performance=False)
 
 
 def create_simstrat_doy(ds, **kwargs):

@@ -201,7 +201,8 @@ def download_2d_model_data(api, model_type, model_id, lat, lng, start, stop, par
 
 
 def cache_performance(model_type, model_id, s3, bucket="https://alplakes-eawag.s3.eu-central-1.amazonaws.com",
-                      branch="master", api="https://alplakes-internal-api.eawag.ch", parameter="temperature"):
+                      branch="master", api="https://alplakes-internal-api.eawag.ch", parameter="temperature",
+                      upload=True):
     response = requests.get("{}/static/website/metadata/{}/performance.json".format(bucket, branch))
     p = response.json()
     performance_parameters = {
@@ -280,10 +281,11 @@ def cache_performance(model_type, model_id, s3, bucket="https://alplakes-eawag.s
                 print("Failed for sensor {}".format(sensor["name"]))
                 print(e)
     if len(rmse_total) > 0:
-        with tempfile.NamedTemporaryFile(mode='w', delete=False) as temp_file:
-            temp_filename = temp_file.name
-            json.dump(matching_sensors, temp_file)
-        s3.upload_file(temp_filename, bucket_key, settings["file"].format(lake))
+        if upload:
+            with tempfile.NamedTemporaryFile(mode='w', delete=False) as temp_file:
+                temp_filename = temp_file.name
+                json.dump(matching_sensors, temp_file)
+            s3.upload_file(temp_filename, bucket_key, settings["file"].format(lake))
         return round(sum(rmse_total) / len(rmse_total), settings["round"][1])
     else:
         return False
